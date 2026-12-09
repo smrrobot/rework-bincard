@@ -2242,10 +2242,23 @@
 </div>
 
 <script>
-    let users = JSON.parse(localStorage.getItem('csu_users')) || {
+    const defaultUsers = {
         'admin': { password: 'admin123', name: 'System Administrator', role: 'ADMIN', permission: 'ALL' },
         'nurse1': { password: 'nurse123', name: 'M. Santos, RN', role: 'STAFF', permission: 'ISSUE' }
     };
+
+    const DATABASE_NAME = 'csuBinCardDB';
+    const DATABASE_STORE = 'appData';
+    const LEGACY_STORAGE_KEYS = [
+        'csu_users',
+        'csu_bincards',
+        'csu_data_history',
+        'csu_end_user_options',
+        'csu_removed_end_user_options',
+        'csu_end_user_colors'
+    ];
+    let database = null;
+    let users = defaultUsers;
 
     let currentUser = null;
     let currentTransactionType = null;
@@ -2260,11 +2273,128 @@
     let lastKnownStatus = {};
     let notifTimer = null;
 
-    window.onload = function() {
+    window.onload = async function() {
         document.getElementById('txDate').valueAsDate = new Date();
-        checkSession();
+        try {
+            await openDatabase();
+            await migrateLegacyStorage();
+            const removedDraftCount = await loadFromStorage();
+            checkSession(removedDraftCount);
+        } catch (error) {
+            console.error('Unable to initialize the application database.', error);
+            alert('Unable to open or load the application database. Your saved data has not been changed.');
+        }
         window.setInterval(updateShiftFromSystemTime, 60000);
     };
+
+    function openDatabase() {
+        if (!window.indexedDB) {
+            return Promise.reject(new Error('IndexedDB is not supported by this browser.'));
+        }
+
+        return new Promise((resolve, reject) => {
+            const request = window.indexedDB.open(DATABASE_NAME, 1);
+            request.onupgradeneeded = () => {
+                if (!request.result.objectStoreNames.contains(DATABASE_STORE)) {
+                    request.result.createObjectStore(DATABASE_STORE);
+                }
+            };
+            request.onsuccess = () => {
+                database = request.result;
+                database.onversionchange = () => database.close();
+                resolve(database);
+            };
+            request.onerror = () => reject(request.error || new Error('Unable to open IndexedDB.'));
+        });
+    }
+
+    function migrateLegacyStorage() {
+        return new Promise((resolve, reject) => {
+            const checkTransaction = database.transaction(DATABASE_STORE, 'readonly');
+            const checkRequest = checkTransaction.objectStore(DATABASE_STORE).get('__legacyStorageMigrated');
+
+            checkRequest.onsuccess = () => {
+                if (checkRequest.result) {
+                    resolve();
+                    return;
+                }
+
+                let legacyEntries;
+                try {
+                    legacyEntries = LEGACY_STORAGE_KEYS.reduce((entries, key) => {
+                        const storedValue = localStorage.getItem(key);
+                        if (storedValue !== null) {
+                            try {
+                                entries.push([key, JSON.parse(storedValue)]);
+                            } catch (error) {
+                                console.error(`Unable to migrate legacy ${key} data.`, error);
+                            }
+                        }
+                        return entries;
+                    }, []);
+                } catch (error) {
+                    reject(error);
+                    return;
+                }
+
+                const transaction = database.transaction(DATABASE_STORE, 'readwrite');
+                const store = transaction.objectStore(DATABASE_STORE);
+                const migrationRequest = store.get('__legacyStorageMigrated');
+                migrationRequest.onsuccess = () => {
+                    if (migrationRequest.result) return;
+                    legacyEntries.forEach(([key, value]) => store.put(value, key));
+                    store.put(true, '__legacyStorageMigrated');
+                };
+                transaction.oncomplete = resolve;
+                transaction.onerror = () => reject(transaction.error || new Error('Unable to migrate existing browser data.'));
+                transaction.onabort = () => reject(transaction.error || new Error('Existing browser data migration was aborted.'));
+            };
+            checkRequest.onerror = () => reject(checkRequest.error || new Error('Unable to check legacy data migration status.'));
+        });
+    }
+
+    function readDatabaseValues(keys) {
+        return new Promise((resolve, reject) => {
+            const transaction = database.transaction(DATABASE_STORE, 'readonly');
+            const store = transaction.objectStore(DATABASE_STORE);
+            const values = {};
+            let remaining = keys.length;
+
+            if (remaining === 0) {
+                resolve(values);
+                return;
+            }
+
+            keys.forEach(key => {
+                const request = store.get(key);
+                request.onsuccess = () => {
+                    values[key] = request.result;
+                    remaining -= 1;
+                    if (remaining === 0) resolve(values);
+                };
+                request.onerror = () => reject(request.error || new Error(`Unable to load ${key} from IndexedDB.`));
+            });
+            transaction.onerror = () => reject(transaction.error || new Error('Unable to read application data.'));
+        });
+    }
+
+    function writeDatabaseValues(entries) {
+        return new Promise((resolve, reject) => {
+            const transaction = database.transaction(DATABASE_STORE, 'readwrite');
+            const store = transaction.objectStore(DATABASE_STORE);
+            entries.forEach(([key, value]) => store.put(value, key));
+            transaction.oncomplete = resolve;
+            transaction.onerror = () => reject(transaction.error || new Error('Unable to save application data.'));
+            transaction.onabort = () => reject(transaction.error || new Error('Saving application data was aborted.'));
+        });
+    }
+
+    function saveDatabaseValues(entries) {
+        return writeDatabaseValues(entries).catch(error => {
+            console.error('Unable to save application data to IndexedDB.', error);
+            alert('Unable to save your changes to the database. Please check available browser storage and try again.');
+        });
+    }
 
     function getSystemShift() {
         return getShiftForHour(new Date().getHours());
@@ -2287,7 +2417,7 @@
         sessionStorage.setItem('activeUser', JSON.stringify(currentUser));
     }
 
-    function checkSession() {
+    function checkSession(removedDraftCount = 0) {
         lastSystemShift = getSystemShift();
         const session = JSON.parse(sessionStorage.getItem('activeUser'));
         if (session) {
@@ -2311,8 +2441,6 @@
             
             configureTxDropdownOptions();
             applyRolePermissions();
-            const removedDraftCount = loadFromStorage();
-            
             if (binCards.length === 0) {
                 addNewBinCard();
             } else {
@@ -3148,7 +3276,7 @@
         }
 
         users[username].permission = permission;
-        localStorage.setItem('csu_users', JSON.stringify(users));
+        saveDatabaseValues([['csu_users', users]]);
         renderUsersList();
         alert(`Permissions updated for ${users[username].name}.`);
     }
@@ -3167,7 +3295,7 @@
         }
 
         users[username] = { password, name, role, permission };
-        localStorage.setItem('csu_users', JSON.stringify(users));
+        saveDatabaseValues([['csu_users', users]]);
         alert(`User profile created for ${name}!`);
         
         document.getElementById('newFullName').value = '';
@@ -3190,7 +3318,7 @@
 
         if (confirm(`Are you sure you want to permanently delete user profile "${users[username].name}" (${username})?`)) {
             delete users[username];
-            localStorage.setItem('csu_users', JSON.stringify(users));
+            saveDatabaseValues([['csu_users', users]]);
             renderUsersList();
         }
     }
@@ -3253,9 +3381,11 @@
     }
 
     function saveToStorage() {
-        localStorage.setItem('csu_bincards', JSON.stringify(binCards));
-        localStorage.setItem('csu_data_history', JSON.stringify(dataHistory));
         updateMetrics();
+        return saveDatabaseValues([
+            ['csu_bincards', binCards],
+            ['csu_data_history', dataHistory]
+        ]);
     }
 
     function hasRecordedTransaction(card) {
@@ -3291,51 +3421,28 @@
         document.getElementById('draftRemovedModal').style.display = 'none';
     }
 
-    function loadFromStorage() {
-        const storedCards = localStorage.getItem('csu_bincards');
-        if (storedCards) {
-            try { binCards = JSON.parse(storedCards); } catch(e) { binCards = []; }
+    async function loadFromStorage() {
+        const stored = await readDatabaseValues(LEGACY_STORAGE_KEYS);
+        users = stored.csu_users || defaultUsers;
+        binCards = stored.csu_bincards || [];
+        dataHistory = stored.csu_data_history || { deletedTransactions: [], deletedCards: [] };
+        customEndUserOptions = stored.csu_end_user_options || [];
+        if (!Array.isArray(customEndUserOptions) || customEndUserOptions.some(option => typeof option !== 'string')) {
+            console.error('Unable to load saved end-user options.', new Error('Stored end-user options must be an array of strings.'));
+            customEndUserOptions = [];
         }
 
-        const storedHistory = localStorage.getItem('csu_data_history');
-        if (storedHistory) {
-            try { dataHistory = JSON.parse(storedHistory); } catch(e) { dataHistory = { deletedTransactions: [], deletedCards: [] }; }
+        removedEndUserOptions = stored.csu_removed_end_user_options || [];
+        if (!Array.isArray(removedEndUserOptions) || removedEndUserOptions.some(option => typeof option !== 'string')) {
+            console.error('Unable to load removed end-user options.', new Error('Stored removed end-user options must be an array of strings.'));
+            removedEndUserOptions = [];
         }
 
-        const storedEndUserOptions = localStorage.getItem('csu_end_user_options');
-        if (storedEndUserOptions) {
+        const parsedColors = stored.csu_end_user_colors;
+        if (parsedColors) {
             try {
-                const parsedOptions = JSON.parse(storedEndUserOptions);
-                if (!Array.isArray(parsedOptions) || parsedOptions.some(option => typeof option !== 'string')) {
-                    throw new Error('Stored end-user options must be an array of strings.');
-                }
-                customEndUserOptions = parsedOptions;
-            } catch (error) {
-                console.error('Unable to load saved end-user options.', error);
-                customEndUserOptions = [];
-            }
-        }
-
-        const storedRemovedEndUserOptions = localStorage.getItem('csu_removed_end_user_options');
-        if (storedRemovedEndUserOptions) {
-            try {
-                const parsedOptions = JSON.parse(storedRemovedEndUserOptions);
-                if (!Array.isArray(parsedOptions) || parsedOptions.some(option => typeof option !== 'string')) {
-                    throw new Error('Stored removed end-user options must be an array of strings.');
-                }
-                removedEndUserOptions = parsedOptions;
-            } catch (error) {
-                console.error('Unable to load removed end-user options.', error);
-                removedEndUserOptions = [];
-            }
-        }
-
-        const storedEndUserColors = localStorage.getItem('csu_end_user_colors');
-        if (storedEndUserColors) {
-            try {
-                const parsedColors = JSON.parse(storedEndUserColors);
                 const colorCount = getEndUserColorPalette().length;
-                if (!parsedColors || typeof parsedColors !== 'object' || Array.isArray(parsedColors) ||
+                if (typeof parsedColors !== 'object' || Array.isArray(parsedColors) ||
                     Object.values(parsedColors).some(index =>
                         !Number.isInteger(index) || index < 0 || index >= colorCount
                     )) {
@@ -3347,6 +3454,7 @@
                 endUserOptionColors = new Map();
             }
         }
+        if (!stored.csu_users) await writeDatabaseValues([['csu_users', users]]);
 
         const removedDraftCount = binCards.filter(card => card.isDraft && !hasRecordedTransaction(card)).length;
         const hadDrafts = binCards.some(card => card.isDraft);
@@ -3357,7 +3465,7 @@
                 card.awaitingFirstTransaction = false;
             }
         });
-        if (hadDrafts) saveToStorage();
+        if (hadDrafts) await saveToStorage();
         return removedDraftCount;
     }
 
@@ -3720,7 +3828,7 @@
         const colorChoices = availableColors.length ? availableColors : palette.map((_, index) => index);
         const colorIndex = colorChoices[Math.floor(Math.random() * colorChoices.length)];
         endUserOptionColors.set(key, colorIndex);
-        localStorage.setItem('csu_end_user_colors', JSON.stringify(Object.fromEntries(endUserOptionColors)));
+        saveDatabaseValues([['csu_end_user_colors', Object.fromEntries(endUserOptionColors)]]);
         return colorIndex;
     }
 
@@ -3776,11 +3884,11 @@
             removed => removed.toLocaleLowerCase() !== normalizedOption
         );
         removedEndUserOptions.push(option);
-        localStorage.setItem('csu_removed_end_user_options', JSON.stringify(removedEndUserOptions));
+        saveDatabaseValues([['csu_removed_end_user_options', removedEndUserOptions]]);
         customEndUserOptions = customEndUserOptions.filter(
             custom => custom.toLocaleLowerCase() !== normalizedOption
         );
-        localStorage.setItem('csu_end_user_options', JSON.stringify(customEndUserOptions));
+        saveDatabaseValues([['csu_end_user_options', customEndUserOptions]]);
 
         const txEndUser = document.getElementById('txEndUser');
         if (txEndUser.value.trim().toLocaleLowerCase() === normalizedOption) {
@@ -3813,8 +3921,10 @@
         removedEndUserOptions = removedEndUserOptions.filter(
             removed => removed.toLocaleLowerCase() !== value.toLocaleLowerCase()
         );
-        localStorage.setItem('csu_end_user_options', JSON.stringify(customEndUserOptions));
-        localStorage.setItem('csu_removed_end_user_options', JSON.stringify(removedEndUserOptions));
+        saveDatabaseValues([
+            ['csu_end_user_options', customEndUserOptions],
+            ['csu_removed_end_user_options', removedEndUserOptions]
+        ]);
         document.getElementById('txEndUser').value = value;
         renderEndUserOptions();
     }
