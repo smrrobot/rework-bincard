@@ -2284,7 +2284,7 @@
             console.error('Unable to initialize the application database.', error);
             alert('Unable to open or load the application database. Your saved data has not been changed.');
         }
-        window.setInterval(updateShiftFromSystemTime, 60000);
+        scheduleShiftCheck();
     };
 
     function openDatabase() {
@@ -2400,6 +2400,46 @@
         return getShiftForHour(new Date().getHours());
     }
 
+    function getShiftStartTimestamp(date = new Date()) {
+        const shiftStart = new Date(date);
+        const hour = date.getHours();
+
+        if (hour >= 23) {
+            shiftStart.setHours(23, 0, 0, 0);
+        } else if (hour >= 15) {
+            shiftStart.setHours(15, 0, 0, 0);
+        } else if (hour >= 7) {
+            shiftStart.setHours(7, 0, 0, 0);
+        } else {
+            shiftStart.setDate(shiftStart.getDate() - 1);
+            shiftStart.setHours(23, 0, 0, 0);
+        }
+
+        return shiftStart.getTime();
+    }
+
+    function scheduleShiftCheck() {
+        const now = new Date();
+        const nextShiftStart = new Date(now);
+        const hour = now.getHours();
+
+        if (hour < 7) {
+            nextShiftStart.setHours(7, 0, 0, 0);
+        } else if (hour < 15) {
+            nextShiftStart.setHours(15, 0, 0, 0);
+        } else if (hour < 23) {
+            nextShiftStart.setHours(23, 0, 0, 0);
+        } else {
+            nextShiftStart.setDate(nextShiftStart.getDate() + 1);
+            nextShiftStart.setHours(7, 0, 0, 0);
+        }
+
+        window.setTimeout(() => {
+            updateShiftFromSystemTime();
+            scheduleShiftCheck();
+        }, nextShiftStart.getTime() - now.getTime());
+    }
+
     function getShiftForHour(hour) {
         if (hour >= 7 && hour < 15) return 'Morning (7 AM - 3 PM)';
         if (hour >= 15 && hour < 23) return 'Evening (3 PM - 11 PM)';
@@ -2411,6 +2451,10 @@
         if (shift === lastSystemShift) return;
         lastSystemShift = shift;
         if (!currentUser) return;
+        if (currentUser.shiftStartedAt !== getShiftStartTimestamp()) {
+            logout();
+            return;
+        }
         currentUser.shift = shift;
         document.getElementById('currentShiftDisplay').value = shift;
         document.getElementById('metricActiveShift').textContent = shift;
@@ -2419,7 +2463,11 @@
 
     function checkSession(removedDraftCount = 0) {
         lastSystemShift = getSystemShift();
-        const session = JSON.parse(sessionStorage.getItem('activeUser'));
+        let session = JSON.parse(sessionStorage.getItem('activeUser'));
+        if (session && session.shiftStartedAt !== getShiftStartTimestamp()) {
+            sessionStorage.removeItem('activeUser');
+            session = null;
+        }
         if (session) {
             currentUser = session;
             currentUser.shift = getSystemShift();
@@ -2506,7 +2554,8 @@
                 name: user.name, 
                 role: user.role,
                 permission: user.permission || 'ALL',
-                shift: getSystemShift()
+                shift: getSystemShift(),
+                shiftStartedAt: getShiftStartTimestamp()
             };
             sessionStorage.setItem('activeUser', JSON.stringify(userSession));
             checkSession();
