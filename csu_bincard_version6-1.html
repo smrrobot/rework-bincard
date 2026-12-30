@@ -56,7 +56,11 @@
             color: var(--text-dark);
             line-height: 1.4;
             min-height: 100vh;
+            height: 100vh;
+
+           
         }
+        
 
         /* Navigation Header */
         .app-header {
@@ -169,6 +173,7 @@
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
             gap: 14px;
+            display: none;
         }
 
         .metric-card {
@@ -392,7 +397,16 @@
             overflow-y: auto;
         }
 
-        .form-section { display: flex; flex-direction: column; gap: 10px; }
+        .form-section { display: flex; flex-direction: column; gap: 10px; 
+            
+        }
+        .form-section .form-group { 
+            #txQty { 
+                border-color: rgb(119, 0, 0);
+                font-size:larger;
+                font-weight:bold;
+            }
+        }
         .metadata-section {
             border-bottom: 1px solid var(--border-color);
             padding-bottom: 10px;
@@ -1295,6 +1309,7 @@
                 border-color: #d7e0ec;
                 border-radius: 12px;
                 box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+                height: 90vh;
             }
 
             .metrics-grid {
@@ -1665,6 +1680,7 @@
                 page-break-after: auto;
             }
         }
+        
     </style>
 </head>
 <body>
@@ -2099,10 +2115,7 @@
                 </div>
             </div>
 
-            <div class="form-group">
-                <label for="txQty" id="qtyLabel">Issued Quantity</label>
-                <input type="number" id="txQty" placeholder="0" min="0">
-            </div>
+            
 
             <div class="form-group">
                 <label id="endUserLabel">End-User</label>
@@ -2111,12 +2124,16 @@
                     <button type="button" class="btn-add-enduser" onclick="addEndUserOption()" aria-label="Add end-user option" title="Add end-user">+</button>
                 </div>
             </div>
+            <div class="form-group">
+                <label for="txQty" id="qtyLabel">Issued Quantity</label>
+                <input type="number" id="txQty" placeholder="0" min="0">
+            </div>
             <div class="form-group" id="endUserTextControl" style="display: none;">
                 <label for="txEndUser" id="endUserTextLabel">End-User</label>
                 <input type="text" id="txEndUser" placeholder="Ward / Department (e.g. 1A, 1B, 3B)">
             </div>
 
-            <div class="form-group" id="daysGroup">
+            <div class="form-group" id="daysGroup" style="display: none;">
                 <label for="txDays">No. of Days to Consume</label>
                 <input type="number" id="txDays" placeholder="0" min="0">
             </div>
@@ -3799,7 +3816,7 @@
             endUserLabel.innerText = "End-User";
             endUserRadioControl.style.display = 'flex';
             endUserTextControl.style.display = 'none';
-            daysGroup.style.display = "flex";
+            // daysGroup.style.display = "flex";
             if (txEndUser.value === 'DELIVERY') {
                 txEndUser.value = "";
             }
