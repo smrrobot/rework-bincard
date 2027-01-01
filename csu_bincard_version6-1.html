@@ -40,6 +40,9 @@
             --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1);
             --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
         }
+        html, body {
+            overflow-x: hidden;
+        }
 
         * { 
             box-sizing: border-box; 
@@ -53,7 +56,11 @@
             color: var(--text-dark);
             line-height: 1.4;
             min-height: 100vh;
+            height: 100vh;
+
+           
         }
+        
 
         /* Navigation Header */
         .app-header {
@@ -166,6 +173,7 @@
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
             gap: 14px;
+            display: none;
         }
 
         .metric-card {
@@ -389,7 +397,16 @@
             overflow-y: auto;
         }
 
-        .form-section { display: flex; flex-direction: column; gap: 10px; }
+        .form-section { display: flex; flex-direction: column; gap: 10px; 
+            
+        }
+        .form-section .form-group { 
+            #txQty { 
+                border-color: rgb(119, 0, 0);
+                font-size:larger;
+                font-weight:bold;
+            }
+        }
         .metadata-section {
             border-bottom: 1px solid var(--border-color);
             padding-bottom: 10px;
@@ -612,7 +629,7 @@
 
         .info-grid {
             display: grid;
-            grid-template-columns: 1.2fr 1fr;
+            grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
             gap: 4px 16px;
             margin-bottom: 10px;
             border: 1.5px solid #000;
@@ -626,9 +643,9 @@
                 font-size:1.2rem;
             }
 
-        .info-field { display: flex; align-items: flex-end; min-height: 18px; }
+        .info-field { display: flex; align-items: flex-end; min-height: 18px; min-width: 0; }
         .info-field label { font-weight: bold; margin-right: 6px; white-space: nowrap; color: #000; }
-        .info-field span { border-bottom: 1px solid #000; flex: 1; padding-left: 4px; font-weight: bold; color: #0f172a; }
+        .info-field span { border-bottom: 1px solid #000; flex: 1; min-width: 0; padding-left: 4px; overflow-wrap: anywhere; font-weight: bold; color: #0f172a; }
         .info-field span.cons-stock { color: #b91c1c; }
 
         .stock-gauge-box {
@@ -758,7 +775,7 @@
 
         .preview-panel table { width: 100%; border-collapse: collapse; margin-top: 4px; table-layout: fixed; }
         .preview-panel table, .preview-panel th, .preview-panel td { border: 1px solid #000; }
-        .preview-panel th, .preview-panel td { padding: 4px 2px; text-align: center; font-size: 9.5px; word-wrap: break-word; color: #000; }
+        .preview-panel th, .preview-panel td { padding: 4px 2px; text-align: center; font-size: 9.5px; word-wrap: break-word; overflow-wrap: anywhere; color: #000; }
         .preview-panel th { background-color: #f1f5f9; font-weight: bold; text-transform: uppercase; font-size: 8.5px; }
         #binCardTable tr:nth-child(1) td:nth-child(6) { font-size: 100%; }
 
@@ -1119,16 +1136,12 @@
                 grid-column: auto;
                 min-width: 0;
                 padding: 14px;
-                overflow-x: auto;
+                overflow-x: hidden;
             }
 
             .official-header {
                 width: 100%;
                 margin-left: 0;
-            }
-
-            .preview-panel table {
-                min-width: 620px;
             }
 
             .info-grid {
@@ -1296,6 +1309,7 @@
                 border-color: #d7e0ec;
                 border-radius: 12px;
                 box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+                height: 90vh;
             }
 
             .metrics-grid {
@@ -1666,6 +1680,7 @@
                 page-break-after: auto;
             }
         }
+        
     </style>
 </head>
 <body>
@@ -2100,10 +2115,7 @@
                 </div>
             </div>
 
-            <div class="form-group">
-                <label for="txQty" id="qtyLabel">Issued Quantity</label>
-                <input type="number" id="txQty" placeholder="0" min="0">
-            </div>
+            
 
             <div class="form-group">
                 <label id="endUserLabel">End-User</label>
@@ -2112,12 +2124,16 @@
                     <button type="button" class="btn-add-enduser" onclick="addEndUserOption()" aria-label="Add end-user option" title="Add end-user">+</button>
                 </div>
             </div>
+            <div class="form-group">
+                <label for="txQty" id="qtyLabel">Issued Quantity</label>
+                <input type="number" id="txQty" placeholder="0" min="0">
+            </div>
             <div class="form-group" id="endUserTextControl" style="display: none;">
                 <label for="txEndUser" id="endUserTextLabel">End-User</label>
                 <input type="text" id="txEndUser" placeholder="Ward / Department (e.g. 1A, 1B, 3B)">
             </div>
 
-            <div class="form-group" id="daysGroup">
+            <div class="form-group" id="daysGroup" style="display: none;">
                 <label for="txDays">No. of Days to Consume</label>
                 <input type="number" id="txDays" placeholder="0" min="0">
             </div>
@@ -2243,10 +2259,23 @@
 </div>
 
 <script>
-    let users = JSON.parse(localStorage.getItem('csu_users')) || {
+    const defaultUsers = {
         'admin': { password: 'admin123', name: 'System Administrator', role: 'ADMIN', permission: 'ALL' },
         'nurse1': { password: 'nurse123', name: 'M. Santos, RN', role: 'STAFF', permission: 'ISSUE' }
     };
+
+    const DATABASE_NAME = 'csuBinCardDB';
+    const DATABASE_STORE = 'appData';
+    const LEGACY_STORAGE_KEYS = [
+        'csu_users',
+        'csu_bincards',
+        'csu_data_history',
+        'csu_end_user_options',
+        'csu_removed_end_user_options',
+        'csu_end_user_colors'
+    ];
+    let database = null;
+    let users = defaultUsers;
 
     let currentUser = null;
     let currentTransactionType = null;
@@ -2261,14 +2290,171 @@
     let lastKnownStatus = {};
     let notifTimer = null;
 
-    window.onload = function() {
+    window.onload = async function() {
         document.getElementById('txDate').valueAsDate = new Date();
-        checkSession();
-        window.setInterval(updateShiftFromSystemTime, 60000);
+        try {
+            await openDatabase();
+            await migrateLegacyStorage();
+            const removedDraftCount = await loadFromStorage();
+            checkSession(removedDraftCount);
+        } catch (error) {
+            console.error('Unable to initialize the application database.', error);
+            alert('Unable to open or load the application database. Your saved data has not been changed.');
+        }
+        scheduleShiftCheck();
     };
+
+    function openDatabase() {
+        if (!window.indexedDB) {
+            return Promise.reject(new Error('IndexedDB is not supported by this browser.'));
+        }
+
+        return new Promise((resolve, reject) => {
+            const request = window.indexedDB.open(DATABASE_NAME, 1);
+            request.onupgradeneeded = () => {
+                if (!request.result.objectStoreNames.contains(DATABASE_STORE)) {
+                    request.result.createObjectStore(DATABASE_STORE);
+                }
+            };
+            request.onsuccess = () => {
+                database = request.result;
+                database.onversionchange = () => database.close();
+                resolve(database);
+            };
+            request.onerror = () => reject(request.error || new Error('Unable to open IndexedDB.'));
+        });
+    }
+
+    function migrateLegacyStorage() {
+        return new Promise((resolve, reject) => {
+            const checkTransaction = database.transaction(DATABASE_STORE, 'readonly');
+            const checkRequest = checkTransaction.objectStore(DATABASE_STORE).get('__legacyStorageMigrated');
+
+            checkRequest.onsuccess = () => {
+                if (checkRequest.result) {
+                    resolve();
+                    return;
+                }
+
+                let legacyEntries;
+                try {
+                    legacyEntries = LEGACY_STORAGE_KEYS.reduce((entries, key) => {
+                        const storedValue = localStorage.getItem(key);
+                        if (storedValue !== null) {
+                            try {
+                                entries.push([key, JSON.parse(storedValue)]);
+                            } catch (error) {
+                                console.error(`Unable to migrate legacy ${key} data.`, error);
+                            }
+                        }
+                        return entries;
+                    }, []);
+                } catch (error) {
+                    reject(error);
+                    return;
+                }
+
+                const transaction = database.transaction(DATABASE_STORE, 'readwrite');
+                const store = transaction.objectStore(DATABASE_STORE);
+                const migrationRequest = store.get('__legacyStorageMigrated');
+                migrationRequest.onsuccess = () => {
+                    if (migrationRequest.result) return;
+                    legacyEntries.forEach(([key, value]) => store.put(value, key));
+                    store.put(true, '__legacyStorageMigrated');
+                };
+                transaction.oncomplete = resolve;
+                transaction.onerror = () => reject(transaction.error || new Error('Unable to migrate existing browser data.'));
+                transaction.onabort = () => reject(transaction.error || new Error('Existing browser data migration was aborted.'));
+            };
+            checkRequest.onerror = () => reject(checkRequest.error || new Error('Unable to check legacy data migration status.'));
+        });
+    }
+
+    function readDatabaseValues(keys) {
+        return new Promise((resolve, reject) => {
+            const transaction = database.transaction(DATABASE_STORE, 'readonly');
+            const store = transaction.objectStore(DATABASE_STORE);
+            const values = {};
+            let remaining = keys.length;
+
+            if (remaining === 0) {
+                resolve(values);
+                return;
+            }
+
+            keys.forEach(key => {
+                const request = store.get(key);
+                request.onsuccess = () => {
+                    values[key] = request.result;
+                    remaining -= 1;
+                    if (remaining === 0) resolve(values);
+                };
+                request.onerror = () => reject(request.error || new Error(`Unable to load ${key} from IndexedDB.`));
+            });
+            transaction.onerror = () => reject(transaction.error || new Error('Unable to read application data.'));
+        });
+    }
+
+    function writeDatabaseValues(entries) {
+        return new Promise((resolve, reject) => {
+            const transaction = database.transaction(DATABASE_STORE, 'readwrite');
+            const store = transaction.objectStore(DATABASE_STORE);
+            entries.forEach(([key, value]) => store.put(value, key));
+            transaction.oncomplete = resolve;
+            transaction.onerror = () => reject(transaction.error || new Error('Unable to save application data.'));
+            transaction.onabort = () => reject(transaction.error || new Error('Saving application data was aborted.'));
+        });
+    }
+
+    function saveDatabaseValues(entries) {
+        return writeDatabaseValues(entries).catch(error => {
+            console.error('Unable to save application data to IndexedDB.', error);
+            alert('Unable to save your changes to the database. Please check available browser storage and try again.');
+        });
+    }
 
     function getSystemShift() {
         return getShiftForHour(new Date().getHours());
+    }
+
+    function getShiftStartTimestamp(date = new Date()) {
+        const shiftStart = new Date(date);
+        const hour = date.getHours();
+
+        if (hour >= 23) {
+            shiftStart.setHours(23, 0, 0, 0);
+        } else if (hour >= 15) {
+            shiftStart.setHours(15, 0, 0, 0);
+        } else if (hour >= 7) {
+            shiftStart.setHours(7, 0, 0, 0);
+        } else {
+            shiftStart.setDate(shiftStart.getDate() - 1);
+            shiftStart.setHours(23, 0, 0, 0);
+        }
+
+        return shiftStart.getTime();
+    }
+
+    function scheduleShiftCheck() {
+        const now = new Date();
+        const nextShiftStart = new Date(now);
+        const hour = now.getHours();
+
+        if (hour < 7) {
+            nextShiftStart.setHours(7, 0, 0, 0);
+        } else if (hour < 15) {
+            nextShiftStart.setHours(15, 0, 0, 0);
+        } else if (hour < 23) {
+            nextShiftStart.setHours(23, 0, 0, 0);
+        } else {
+            nextShiftStart.setDate(nextShiftStart.getDate() + 1);
+            nextShiftStart.setHours(7, 0, 0, 0);
+        }
+
+        window.setTimeout(() => {
+            updateShiftFromSystemTime();
+            scheduleShiftCheck();
+        }, nextShiftStart.getTime() - now.getTime());
     }
 
     function getShiftForHour(hour) {
@@ -2282,15 +2468,23 @@
         if (shift === lastSystemShift) return;
         lastSystemShift = shift;
         if (!currentUser) return;
+        if (currentUser.shiftStartedAt !== getShiftStartTimestamp()) {
+            logout();
+            return;
+        }
         currentUser.shift = shift;
         document.getElementById('currentShiftDisplay').value = shift;
         document.getElementById('metricActiveShift').textContent = shift;
         sessionStorage.setItem('activeUser', JSON.stringify(currentUser));
     }
 
-    function checkSession() {
+    function checkSession(removedDraftCount = 0) {
         lastSystemShift = getSystemShift();
-        const session = JSON.parse(sessionStorage.getItem('activeUser'));
+        let session = JSON.parse(sessionStorage.getItem('activeUser'));
+        if (session && session.shiftStartedAt !== getShiftStartTimestamp()) {
+            sessionStorage.removeItem('activeUser');
+            session = null;
+        }
         if (session) {
             currentUser = session;
             currentUser.shift = getSystemShift();
@@ -2312,8 +2506,6 @@
             
             configureTxDropdownOptions();
             applyRolePermissions();
-            const removedDraftCount = loadFromStorage();
-            
             if (binCards.length === 0) {
                 addNewBinCard();
             } else {
@@ -2379,7 +2571,8 @@
                 name: user.name, 
                 role: user.role,
                 permission: user.permission || 'ALL',
-                shift: getSystemShift()
+                shift: getSystemShift(),
+                shiftStartedAt: getShiftStartTimestamp()
             };
             sessionStorage.setItem('activeUser', JSON.stringify(userSession));
             checkSession();
@@ -3149,7 +3342,7 @@
         }
 
         users[username].permission = permission;
-        localStorage.setItem('csu_users', JSON.stringify(users));
+        saveDatabaseValues([['csu_users', users]]);
         renderUsersList();
         alert(`Permissions updated for ${users[username].name}.`);
     }
@@ -3168,7 +3361,7 @@
         }
 
         users[username] = { password, name, role, permission };
-        localStorage.setItem('csu_users', JSON.stringify(users));
+        saveDatabaseValues([['csu_users', users]]);
         alert(`User profile created for ${name}!`);
         
         document.getElementById('newFullName').value = '';
@@ -3191,7 +3384,7 @@
 
         if (confirm(`Are you sure you want to permanently delete user profile "${users[username].name}" (${username})?`)) {
             delete users[username];
-            localStorage.setItem('csu_users', JSON.stringify(users));
+            saveDatabaseValues([['csu_users', users]]);
             renderUsersList();
         }
     }
@@ -3254,9 +3447,11 @@
     }
 
     function saveToStorage() {
-        localStorage.setItem('csu_bincards', JSON.stringify(binCards));
-        localStorage.setItem('csu_data_history', JSON.stringify(dataHistory));
         updateMetrics();
+        return saveDatabaseValues([
+            ['csu_bincards', binCards],
+            ['csu_data_history', dataHistory]
+        ]);
     }
 
     function hasRecordedTransaction(card) {
@@ -3292,51 +3487,28 @@
         document.getElementById('draftRemovedModal').style.display = 'none';
     }
 
-    function loadFromStorage() {
-        const storedCards = localStorage.getItem('csu_bincards');
-        if (storedCards) {
-            try { binCards = JSON.parse(storedCards); } catch(e) { binCards = []; }
+    async function loadFromStorage() {
+        const stored = await readDatabaseValues(LEGACY_STORAGE_KEYS);
+        users = stored.csu_users || defaultUsers;
+        binCards = stored.csu_bincards || [];
+        dataHistory = stored.csu_data_history || { deletedTransactions: [], deletedCards: [] };
+        customEndUserOptions = stored.csu_end_user_options || [];
+        if (!Array.isArray(customEndUserOptions) || customEndUserOptions.some(option => typeof option !== 'string')) {
+            console.error('Unable to load saved end-user options.', new Error('Stored end-user options must be an array of strings.'));
+            customEndUserOptions = [];
         }
 
-        const storedHistory = localStorage.getItem('csu_data_history');
-        if (storedHistory) {
-            try { dataHistory = JSON.parse(storedHistory); } catch(e) { dataHistory = { deletedTransactions: [], deletedCards: [] }; }
+        removedEndUserOptions = stored.csu_removed_end_user_options || [];
+        if (!Array.isArray(removedEndUserOptions) || removedEndUserOptions.some(option => typeof option !== 'string')) {
+            console.error('Unable to load removed end-user options.', new Error('Stored removed end-user options must be an array of strings.'));
+            removedEndUserOptions = [];
         }
 
-        const storedEndUserOptions = localStorage.getItem('csu_end_user_options');
-        if (storedEndUserOptions) {
+        const parsedColors = stored.csu_end_user_colors;
+        if (parsedColors) {
             try {
-                const parsedOptions = JSON.parse(storedEndUserOptions);
-                if (!Array.isArray(parsedOptions) || parsedOptions.some(option => typeof option !== 'string')) {
-                    throw new Error('Stored end-user options must be an array of strings.');
-                }
-                customEndUserOptions = parsedOptions;
-            } catch (error) {
-                console.error('Unable to load saved end-user options.', error);
-                customEndUserOptions = [];
-            }
-        }
-
-        const storedRemovedEndUserOptions = localStorage.getItem('csu_removed_end_user_options');
-        if (storedRemovedEndUserOptions) {
-            try {
-                const parsedOptions = JSON.parse(storedRemovedEndUserOptions);
-                if (!Array.isArray(parsedOptions) || parsedOptions.some(option => typeof option !== 'string')) {
-                    throw new Error('Stored removed end-user options must be an array of strings.');
-                }
-                removedEndUserOptions = parsedOptions;
-            } catch (error) {
-                console.error('Unable to load removed end-user options.', error);
-                removedEndUserOptions = [];
-            }
-        }
-
-        const storedEndUserColors = localStorage.getItem('csu_end_user_colors');
-        if (storedEndUserColors) {
-            try {
-                const parsedColors = JSON.parse(storedEndUserColors);
                 const colorCount = getEndUserColorPalette().length;
-                if (!parsedColors || typeof parsedColors !== 'object' || Array.isArray(parsedColors) ||
+                if (typeof parsedColors !== 'object' || Array.isArray(parsedColors) ||
                     Object.values(parsedColors).some(index =>
                         !Number.isInteger(index) || index < 0 || index >= colorCount
                     )) {
@@ -3348,6 +3520,7 @@
                 endUserOptionColors = new Map();
             }
         }
+        if (!stored.csu_users) await writeDatabaseValues([['csu_users', users]]);
 
         const removedDraftCount = binCards.filter(card => card.isDraft && !hasRecordedTransaction(card)).length;
         const hadDrafts = binCards.some(card => card.isDraft);
@@ -3358,7 +3531,7 @@
                 card.awaitingFirstTransaction = false;
             }
         });
-        if (hadDrafts) saveToStorage();
+        if (hadDrafts) await saveToStorage();
         return removedDraftCount;
     }
 
@@ -3643,7 +3816,7 @@
             endUserLabel.innerText = "End-User";
             endUserRadioControl.style.display = 'flex';
             endUserTextControl.style.display = 'none';
-            daysGroup.style.display = "flex";
+            // daysGroup.style.display = "flex";
             if (txEndUser.value === 'DELIVERY') {
                 txEndUser.value = "";
             }
@@ -3721,7 +3894,7 @@
         const colorChoices = availableColors.length ? availableColors : palette.map((_, index) => index);
         const colorIndex = colorChoices[Math.floor(Math.random() * colorChoices.length)];
         endUserOptionColors.set(key, colorIndex);
-        localStorage.setItem('csu_end_user_colors', JSON.stringify(Object.fromEntries(endUserOptionColors)));
+        saveDatabaseValues([['csu_end_user_colors', Object.fromEntries(endUserOptionColors)]]);
         return colorIndex;
     }
 
@@ -3777,11 +3950,11 @@
             removed => removed.toLocaleLowerCase() !== normalizedOption
         );
         removedEndUserOptions.push(option);
-        localStorage.setItem('csu_removed_end_user_options', JSON.stringify(removedEndUserOptions));
+        saveDatabaseValues([['csu_removed_end_user_options', removedEndUserOptions]]);
         customEndUserOptions = customEndUserOptions.filter(
             custom => custom.toLocaleLowerCase() !== normalizedOption
         );
-        localStorage.setItem('csu_end_user_options', JSON.stringify(customEndUserOptions));
+        saveDatabaseValues([['csu_end_user_options', customEndUserOptions]]);
 
         const txEndUser = document.getElementById('txEndUser');
         if (txEndUser.value.trim().toLocaleLowerCase() === normalizedOption) {
@@ -3814,8 +3987,10 @@
         removedEndUserOptions = removedEndUserOptions.filter(
             removed => removed.toLocaleLowerCase() !== value.toLocaleLowerCase()
         );
-        localStorage.setItem('csu_end_user_options', JSON.stringify(customEndUserOptions));
-        localStorage.setItem('csu_removed_end_user_options', JSON.stringify(removedEndUserOptions));
+        saveDatabaseValues([
+            ['csu_end_user_options', customEndUserOptions],
+            ['csu_removed_end_user_options', removedEndUserOptions]
+        ]);
         document.getElementById('txEndUser').value = value;
         renderEndUserOptions();
     }
@@ -3836,9 +4011,17 @@
         const date = document.getElementById('txDate').value;
         const ref = document.getElementById('txRef').value || '-';
         const qty = parseFloat(document.getElementById('txQty').value) || 0;
+        const txEndUserInput = document.getElementById('txEndUser');
+        const endUserValue = txEndUserInput.value.trim();
+        if (type === 'ISSUE' && (!endUserValue || endUserValue === '-')) {
+            alert('Please select an End-User before recording an issued supply.');
+            const firstEndUserOption = document.querySelector('#txEndUserOptions input[type="radio"]');
+            (firstEndUserOption || document.querySelector('.btn-add-enduser')).focus();
+            return;
+        }
         const endUser = type === 'ISSUE'
-            ? (document.getElementById('txEndUser').value || '-')
-            : document.getElementById('txEndUser').value || (type === 'DELIVERY' ? 'DELIVERY' : 'Physical Inventory');
+            ? endUserValue
+            : endUserValue || (type === 'DELIVERY' ? 'DELIVERY' : 'Physical Inventory');
         const daysToConsume = (type === 'ISSUE') ? (document.getElementById('txDays').value || '-') : '-';
 
         if (qty === 0 && type !== 'COUNT') {
